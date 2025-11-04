@@ -2,10 +2,15 @@ package com.project.back_end.controllers;
 
 import com.project.back_end.models.Doctor;
 import com.project.back_end.services.DoctorService;
+import com.project.back_end.services.TokenService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.format.annotation.DateTimeFormat;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.List;
 
 @RestController
@@ -13,40 +18,39 @@ import java.util.List;
 public class DoctorController {
 
     private final DoctorService doctorService;
+    private final TokenService tokenService;
 
     @Autowired
-    public DoctorController(DoctorService doctorService) {
+    public DoctorController(DoctorService doctorService, TokenService tokenService) {
         this.doctorService = doctorService;
+        this.tokenService = tokenService;
     }
 
+    // ====================== CRUD Cơ bản ======================
     @GetMapping
     public ResponseEntity<List<Doctor>> getAllDoctors() {
-        List<Doctor> doctors = doctorService.findAll();
-        return ResponseEntity.ok(doctors);
+        return ResponseEntity.ok(doctorService.findAll());
     }
 
     @GetMapping("/{id}")
     public ResponseEntity<Doctor> getDoctorById(@PathVariable Long id) {
-        Doctor doctor = doctorService.findById(id);
-        if (doctor == null) {
-            return ResponseEntity.notFound().build();
-        }
-        return ResponseEntity.ok(doctor);
+        return doctorService.findById(id)
+                .map(ResponseEntity::ok)
+                .orElse(ResponseEntity.notFound().build());
     }
 
     @PostMapping
     public ResponseEntity<Doctor> createDoctor(@RequestBody Doctor doctor) {
-        Doctor created = doctorService.create(doctor);
-        return ResponseEntity.ok(created);
+        return ResponseEntity.ok(doctorService.create(doctor));
     }
 
     @PutMapping("/{id}")
     public ResponseEntity<Doctor> updateDoctor(@PathVariable Long id, @RequestBody Doctor doctorDetails) {
-        Doctor updated = doctorService.update(id, doctorDetails);
-        if (updated == null) {
+        try {
+            return ResponseEntity.ok(doctorService.update(id, doctorDetails));
+        } catch (IllegalArgumentException ex) {
             return ResponseEntity.notFound().build();
         }
-        return ResponseEntity.ok(updated);
     }
 
     @DeleteMapping("/{id}")
@@ -56,5 +60,35 @@ public class DoctorController {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.noContent().build();
+    }
+
+    // ====================== Endpoint lấy thời gian khả dụng ======================
+    /**
+     * Lấy các khung giờ khả dụng của bác sĩ dựa trên role, doctorId và ngày cụ thể
+     * Token được gửi trong header Authorization
+     */
+    @GetMapping("/{id}/availability")
+    public ResponseEntity<?> getDoctorAvailability(
+            @PathVariable("id") Long doctorId,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate date,
+            @RequestHeader("Authorization") String token,
+            @RequestParam String role
+    ) {
+        // Validate token
+        if (!tokenService.validateToken(token)) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body("Invalid token");
+        }
+
+        // Kiểm tra role (ví dụ chỉ cho ROLE_PATIENT hoặc ROLE_ADMIN truy cập)
+        if (!"PATIENT".equalsIgnoreCase(role) && !"ADMIN".equalsIgnoreCase(role)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN).body("Insufficient role");
+        }
+
+        try {
+            List<LocalTime> availableSlots = doctorService.getAvailableTimeSlots(doctorId, date);
+            return ResponseEntity.ok(availableSlots);
+        } catch (IllegalArgumentException ex) {
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(ex.getMessage());
+        }
     }
 }

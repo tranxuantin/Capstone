@@ -1,15 +1,30 @@
-# Sử dụng image base có Java runtime phù hợp (ở đây dùng JDK 17 Alpine)
-FROM openjdk:17-jdk-alpine
+# ====================== Stage 1: Build ======================
+FROM maven:3.9.0-eclipse-temurin-17 AS build
 
-# Thiết lập thư mục làm việc bên trong container
+# Set working directory inside the container
 WORKDIR /app
 
-# Sao chép file JAR sau khi build từ target vào container
-ARG JAR_FILE=target/*.jar
-COPY ${JAR_FILE} app.jar
+# Copy pom.xml and download dependencies first (cache optimization)
+COPY pom.xml .
+RUN mvn dependency:go-offline -B
 
-# Mở port ứng dụng (mặc định Spring Boot chạy 8080)
+# Copy source code
+COPY src ./src
+
+# Build the Spring Boot application
+RUN mvn clean package -DskipTests
+
+# ====================== Stage 2: Run ======================
+FROM eclipse-temurin:17-jdk-alpine
+
+# Set working directory inside the container
+WORKDIR /app
+
+# Copy the built jar from the build stage
+COPY --from=build /app/target/*.jar app.jar
+
+# Expose port 8080
 EXPOSE 8080
 
-# Lệnh chạy ứng dụng
-ENTRYPOINT ["java","-jar","/app/app.jar"]
+# Define the entry point
+ENTRYPOINT ["java", "-jar", "app.jar"]

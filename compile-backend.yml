@@ -9,28 +9,34 @@ on:
       - main
 
 jobs:
-  build-backend:
+  build:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Check out repository code
-        uses: actions/checkout@v5
+      # Checkout the repository
+      - name: Checkout code
+        uses: actions/checkout@v3
 
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+      # Set up JDK 17
+      - name: Set up Java 17
+        uses: actions/setup-java@v3
         with:
-          java-version: '17'
-          distribution: 'temurin'
-          cache: maven
+          distribution: temurin
+          java-version: 17
 
-      - name: Build and run tests
-        run: mvn --batch-mode clean verify
+      # Navigate to backend directory if applicable
+      - name: Change to backend directory
+        run: cd app
 
-      - name: Package application
-        run: mvn --batch-mode clean package -DskipTests
-
-      - name: Archive JAR for downstream jobs
-        uses: actions/upload-artifact@v4
+      # Cache Maven dependencies to speed up builds
+      - name: Cache Maven dependencies
+        uses: actions/cache@v3
         with:
-          name: backend-artifact
-          path: target/*.jar
+          path: ~/.m2/repository
+          key: ${{ runner.os }}-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            ${{ runner.os }}-maven-
+
+      # Build and verify the project
+      - name: Build with Maven
+        run: ./mvnw --batch-mode clean verify
